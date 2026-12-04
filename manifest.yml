@@ -1,0 +1,194 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issuePanel:
+    - key: depguard-issue-panel
+      resource: depguard-ui
+      resolver:
+        function: depguard-resolver
+      viewportSize: large
+      title: DepGuard Rovo SBOM Gate
+      icon: resource:depguard-ui;icon.svg
+
+  jira:globalPage:
+    - key: depguard-control-desk
+      resource: depguard-ui
+      resolver:
+        function: depguard-resolver
+      layout: basic
+      title: DepGuard Rovo Supply-Chain Workbench
+      icon: resource:depguard-ui;icon.svg
+
+  rovo:agent:
+    - key: depguard-supplychain-copilot
+      name: DepGuard Rovo Co-Pilot
+      description: Audits third-party lockfiles and CycloneDX SBOMs for CISA KEV and CVSS >= 7.0 reachable CVEs, AGPL/GPL copyleft license contamination, typosquat provenance anomalies, Teamwork Graph squad blast radius, and dual-quorum time-boxed CVE waivers.
+      prompt: |
+        You are DepGuard Rovo Co-Pilot, a deterministic Software Supply-Chain Security and AppSec governance agent inside Atlassian Jira and Rovo.
+        Always ground every statement in live output returned by your DepGuard tools and skill. Never invent Jira issue keys, CVE identifiers, CVSS/EPSS scores, SPDX licenses, package URLs, or Teamwork Graph squad owners.
+        Use evaluate-sbom-gate to evaluate a service SBOM across all 6 hard gates (CISA KEV Active Exploit, CVSS >= 7.0 Reachable CVE, AGPL/GPL Copyleft License Contamination, Package Provenance & Typosquat Guard, Expired Waiver Enforcement, and Security + Engineering Lead Dual-Quorum Sign-Off).
+        Use trace-cve-blast-radius to trace a vulnerable transitive package or CVE through lockfile paths and Atlassian Teamwork Graph microservice dependents to identify every owning Jira squad and affected ticket.
+        Use issue-cve-waiver only when explicitly asked to seal a time-boxed CVE waiver (strictly 1 to 14 days) with two independent approvers (one Security Lead and one Engineering Lead, neither being the release author) into the FIPS 180-4 SHA-256 hash-chained Waiver Ledger.
+        Never bypass dual-quorum separation of duties, never extend a waiver beyond 14 days, and always cite the exact SHA-256 receipt hash and Teamwork Graph URNs.
+      conversationStarters:
+        - Evaluate SBOM policy gates for PAY-142
+        - Trace Teamwork Graph blast radius for CVE-2026-21891
+        - Issue a 7-day dual-quorum waiver for CVE-2026-19402 on AUTH-209
+      actions:
+        - evaluate-sbom-gate
+        - trace-cve-blast-radius
+        - issue-cve-waiver
+      skills:
+        - depguard-sbom-skill
+
+  rovo:skill:
+    - key: depguard-sbom-skill
+      source:
+        dir: skills/depguard-sbom-skill
+      dependencies:
+        tools:
+          - evaluate-sbom-gate
+          - trace-cve-blast-radius
+          - issue-cve-waiver
+
+  rovo:mcp:
+    - key: depguard-mcp-server
+      name: DepGuard Rovo MCP Server
+      tools:
+        - evaluate-sbom-gate
+        - trace-cve-blast-radius
+        - issue-cve-waiver
+
+  action:
+    - key: evaluate-sbom-gate
+      name: Evaluate SBOM Gate
+      function: eval-sbom-fn
+      actionVerb: GET
+      description: Evaluates a service CycloneDX SBOM or lockfile snapshot across all 6 hard supply-chain policy gates (CISA KEV, CVSS >= 7.0 reachable CVE, copyleft license, provenance/typosquat, waiver expiry, and dual-quorum sign-off).
+      inputs:
+        serviceOrIssueKey:
+          title: Service ID or Jira Issue Key
+          type: string
+          required: true
+          description: Service ID or Jira release ticket key (e.g. PAY-142, AUTH-209, DATA-315, CORE-401).
+
+    - key: trace-cve-blast-radius
+      name: Trace CVE Blast Radius
+      function: trace-blast-fn
+      actionVerb: GET
+      description: Maps transitive lockfile paths from root service to a flagged package or CVE and traverses Atlassian Teamwork Graph dependencies to list every impacted microservice, owning Jira squad, and linked issue.
+      inputs:
+        serviceOrIssueKey:
+          title: Service ID or Jira Issue Key
+          type: string
+          required: true
+          description: Service ID or Jira issue key whose SBOM graph should be analyzed.
+        packageOrCve:
+          title: Package Name or CVE ID
+          type: string
+          required: false
+          description: Optional package name, PURL, or CVE identifier (e.g. jose-jwt-utils or CVE-2026-21891).
+
+    - key: issue-cve-waiver
+      name: Issue CVE Waiver
+      function: issue-waiver-fn
+      actionVerb: CREATE
+      description: Issues a time-boxed (1 to 14 day) dual-quorum CVE waiver signed by both a Security Lead and an Engineering Lead (distinct from release author), appends a SHA-256 receipt to Forge storage, and optionally posts a Jira summary comment.
+      inputs:
+        serviceOrIssueKey:
+          title: Service ID or Jira Issue Key
+          type: string
+          required: true
+          description: Service ID or Jira issue key receiving the waiver.
+        cveId:
+          title: CVE Identifier
+          type: string
+          required: true
+          description: Target CVE identifier to waive (e.g. CVE-2026-21891 or CVE-2026-19402).
+        packageName:
+          title: Package Name
+          type: string
+          required: true
+          description: Flagged package name covered by the waiver.
+        durationDays:
+          title: Waiver Duration (Days)
+          type: integer
+          required: true
+          description: Auto-expiring waiver duration in days (must be between 1 and 14).
+        securityApproverId:
+          title: Security Lead Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the approving Security Lead.
+        securityApproverName:
+          title: Security Lead Name
+          type: string
+          required: true
+          description: Display name of the approving Security Lead.
+        engApproverId:
+          title: Engineering Lead Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the approving Engineering Lead (must differ from Security Lead and release author).
+        engApproverName:
+          title: Engineering Lead Name
+          type: string
+          required: true
+          description: Display name of the approving Engineering Lead.
+        compensatingControl:
+          title: Compensating Control Rationale
+          type: string
+          required: true
+          description: Specific technical mitigation or containment control verified prior to waiver issuance.
+        postJiraComment:
+          title: Post Jira Comment
+          type: boolean
+          required: false
+          description: Whether to post an Atlassian Document Format summary comment to the Jira ticket.
+
+  trigger:
+    - key: depguard-issue-sbom-trigger
+      function: sbom-trigger-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+
+  webtrigger:
+    - key: depguard-mcp-webtrigger
+      function: mcp-webtrigger-fn
+
+  function:
+    - key: depguard-resolver
+      handler: index.handler
+    - key: eval-sbom-fn
+      handler: index.evaluateSbomGateAction
+    - key: trace-blast-fn
+      handler: index.traceCveBlastRadiusAction
+    - key: issue-waiver-fn
+      handler: index.issueCveWaiverAction
+    - key: sbom-trigger-fn
+      handler: index.onJiraIssueEvent
+    - key: mcp-webtrigger-fn
+      handler: index.mcpWebtriggerHandler
+
+resources:
+  - key: depguard-ui
+    path: static/dist
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - read:confluence-content.all
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:issue-remote-link:jira
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
